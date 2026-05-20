@@ -14,12 +14,519 @@
 		"LS_AzureKeyVault_properties_typeProperties_baseUrl": {
 			"type": "string",
 			"defaultValue": "https://day13key.vault.azure.net/"
+		},
+		"LS_AzureSQL_Retail_properties_typeProperties_server": {
+			"type": "string",
+			"defaultValue": "@{linkedService().serverName}"
+		},
+		"LS_AzureSQL_Retail_properties_typeProperties_database": {
+			"type": "string",
+			"defaultValue": "@{linkedService().databaseName}"
+		},
+		"LS_AzureSQL_Retail_properties_typeProperties_userName": {
+			"type": "string",
+			"defaultValue": "@{linkedService().userName}"
 		}
 	},
 	"variables": {
 		"factoryId": "[concat('Microsoft.DataFactory/factories/', parameters('factoryName'))]"
 	},
 	"resources": [
+		{
+			"name": "[concat(parameters('factoryName'), '/PL_SQL_Incremental_Load_To_ADLS')]",
+			"type": "Microsoft.DataFactory/factories/pipelines",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"activities": [
+					{
+						"name": "WEB_GetServerName",
+						"type": "WebActivity",
+						"dependsOn": [],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"method": "GET",
+							"headers": {},
+							"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-  server-name?api-version=7.4",
+							"authentication": {
+								"type": "MSI",
+								"resource": "https://vault.azure.net"
+							}
+						}
+					},
+					{
+						"name": "WEB_GetDatabaseName",
+						"type": "WebActivity",
+						"dependsOn": [
+							{
+								"activity": "SET_v_serverName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"method": "GET",
+							"headers": {},
+							"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-database-name?api- version=7.4",
+							"authentication": {
+								"type": "MSI",
+								"resource": "https://vault.azure.net"
+							}
+						}
+					},
+					{
+						"name": "WEB_GetUserName",
+						"type": "WebActivity",
+						"dependsOn": [
+							{
+								"activity": "SET_v_databaseName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"method": "GET",
+							"headers": {},
+							"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-username?api-version=7.4",
+							"authentication": {
+								"type": "MSI",
+								"resource": "https://vault.azure.net"
+							}
+						}
+					},
+					{
+						"name": "SET_v_serverName",
+						"type": "SetVariable",
+						"dependsOn": [
+							{
+								"activity": "WEB_GetServerName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"variableName": "v_serverName",
+							"value": {
+								"value": "@activity('WEB_GetServerName').output.value\n",
+								"type": "Expression"
+							}
+						}
+					},
+					{
+						"name": "SET_v_databaseName",
+						"type": "SetVariable",
+						"dependsOn": [
+							{
+								"activity": "WEB_GetDatabaseName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"variableName": "v_databaseName",
+							"value": {
+								"value": "@activity('WEB_GetDatabaseName').output.value",
+								"type": "Expression"
+							}
+						}
+					},
+					{
+						"name": "SET_v_userName",
+						"type": "SetVariable",
+						"dependsOn": [
+							{
+								"activity": "WEB_GetUserName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"variableName": "v_userName",
+							"value": {
+								"value": "@activity('WEB_GetUserName').output.value",
+								"type": "Expression"
+							}
+						}
+					},
+					{
+						"name": "LK_OldWatermark",
+						"type": "Lookup",
+						"dependsOn": [
+							{
+								"activity": "SET_v_userName",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"source": {
+								"type": "AzureSqlSource",
+								"sqlReaderQuery": {
+									"value": "SELECT last_watermark_value\nFROM dbo.pipeline_watermark\nWHERE source_table_name = '@{pipeline().parameters.sourceTableName}';",
+									"type": "Expression"
+								},
+								"queryTimeout": "02:00:00",
+								"partitionOption": "None"
+							},
+							"dataset": {
+								"referenceName": "DS_AzureSQL_Parameterized",
+								"type": "DatasetReference",
+								"parameters": {
+									"schemaName": "dbo",
+									"tableName": "pipeline_watermark",
+									"ds_serverName": {
+										"value": "@variables('v_serverName')",
+										"type": "Expression"
+									},
+									"ds_databaseName": {
+										"value": "@variables('v_databaseName')",
+										"type": "Expression"
+									},
+									"ds_userName": {
+										"value": "@variables('v_userName')",
+										"type": "Expression"
+									}
+								}
+							}
+						}
+					},
+					{
+						"name": "LK_NewWatermark",
+						"type": "Lookup",
+						"dependsOn": [
+							{
+								"activity": "LK_OldWatermark",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"source": {
+								"type": "AzureSqlSource",
+								"sqlReaderQuery": {
+									"value": "SELECT MAX(@{pipeline().parameters.watermarkColumn}) AS new_watermark_value\n\nFROM\n@{pipeline().parameters.sourceSchemaName}.@{pipeline().parameters.sourceTableName};",
+									"type": "Expression"
+								},
+								"queryTimeout": "02:00:00",
+								"partitionOption": "None"
+							},
+							"dataset": {
+								"referenceName": "DS_AzureSQL_Parameterized",
+								"type": "DatasetReference",
+								"parameters": {
+									"schemaName": "@pipeline().parameters.sourceSchemaName",
+									"tableName": "@pipeline().parameters.sourceTableName",
+									"ds_serverName": {
+										"value": "@variables('v_serverName')",
+										"type": "Expression"
+									},
+									"ds_databaseName": {
+										"value": "@variables('v_databaseName')",
+										"type": "Expression"
+									},
+									"ds_userName": {
+										"value": "@variables('v_userName')",
+										"type": "Expression"
+									}
+								}
+							}
+						}
+					},
+					{
+						"name": "CP_Incremental_SQL_to_ADLS",
+						"type": "Copy",
+						"dependsOn": [
+							{
+								"activity": "LK_NewWatermark",
+								"dependencyConditions": [
+									"Succeeded"
+								]
+							}
+						],
+						"policy": {
+							"timeout": "0.12:00:00",
+							"retry": 0,
+							"retryIntervalInSeconds": 30,
+							"secureOutput": false,
+							"secureInput": false
+						},
+						"userProperties": [],
+						"typeProperties": {
+							"source": {
+								"type": "AzureSqlSource",
+								"sqlReaderQuery": {
+									"value": "SELECT *\nFROM @{pipeline().parameters.sourceSchemaName}.@{pipeline().parameters.sourceTableName}\nWHERE @{pipeline().parameters.watermarkColumn} >\n      '@{activity('LK_OldWatermark').output.firstRow.last_watermark_value}'\n  AND @{pipeline().parameters.watermarkColumn} <=\n      '@{activity('LK_NewWatermark').output.firstRow.new_watermark_value}';\n",
+									"type": "Expression"
+								},
+								"queryTimeout": "02:00:00",
+								"partitionOption": "None"
+							},
+							"sink": {
+								"type": "ParquetSink",
+								"storeSettings": {
+									"type": "AzureBlobFSWriteSettings"
+								},
+								"formatSettings": {
+									"type": "ParquetWriteSettings"
+								}
+							},
+							"enableStaging": false,
+							"translator": {
+								"type": "TabularTranslator",
+								"typeConversion": true,
+								"typeConversionSettings": {
+									"allowDataTruncation": true,
+									"treatBooleanAsNumber": false
+								}
+							}
+						},
+						"inputs": [
+							{
+								"referenceName": "DS_AzureSQL_Parameterized",
+								"type": "DatasetReference",
+								"parameters": {
+									"schemaName": "@pipeline().parameters.sourceSchemaName",
+									"tableName": "@pipeline().parameters.sourceTableName",
+									"ds_serverName": {
+										"value": "@variables('v_serverName')",
+										"type": "Expression"
+									},
+									"ds_databaseName": {
+										"value": "@variables('v_databaseName')",
+										"type": "Expression"
+									},
+									"ds_userName": {
+										"value": "@variables('v_userName')",
+										"type": "Expression"
+									}
+								}
+							}
+						],
+						"outputs": [
+							{
+								"referenceName": "DS_ADLS_Parquet_Parameterized",
+								"type": "DatasetReference",
+								"parameters": {
+									"containerName": "@pipeline().parameters.targetContainer",
+									"folderPath": "@pipeline().parameters.targetFolderPath",
+									"fileName": "@pipeline().parameters.targetFileName"
+								}
+							}
+						]
+					}
+				],
+				"policy": {
+					"elapsedTimeMetric": {}
+				},
+				"parameters": {
+					"sourceSchemaName": {
+						"type": "string",
+						"defaultValue": "dbo"
+					},
+					"sourceTableName": {
+						"type": "string",
+						"defaultValue": "retail_customers_source"
+					},
+					"watermarkColumn": {
+						"type": "string",
+						"defaultValue": "updated_at"
+					},
+					"targetContainer": {
+						"type": "string",
+						"defaultValue": "raw"
+					},
+					"targetFolderPath": {
+						"type": "string",
+						"defaultValue": "retail/customers/incremental/"
+					},
+					"targetFileName": {
+						"type": "string",
+						"defaultValue": "customers_incremental.parquet"
+					}
+				},
+				"variables": {
+					"v_serverName": {
+						"type": "String"
+					},
+					"v_databaseName": {
+						"type": "String"
+					},
+					"v_userName": {
+						"type": "String"
+					}
+				},
+				"annotations": []
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/datasets/DS_AzureSQL_Parameterized')]",
+				"[concat(variables('factoryId'), '/datasets/DS_ADLS_Parquet_Parameterized')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/DS_ADLS_Parquet_Parameterized')]",
+			"type": "Microsoft.DataFactory/factories/datasets",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"linkedServiceName": {
+					"referenceName": "LS_ADLSGen2_Retail",
+					"type": "LinkedServiceReference"
+				},
+				"parameters": {
+					"containerName": {
+						"type": "string"
+					},
+					"folderPath": {
+						"type": "string"
+					},
+					"fileName": {
+						"type": "string"
+					}
+				},
+				"annotations": [],
+				"type": "Parquet",
+				"typeProperties": {
+					"location": {
+						"type": "AzureBlobFSLocation",
+						"fileName": {
+							"value": "@dataset().fileName",
+							"type": "Expression"
+						},
+						"folderPath": {
+							"value": "@dataset().folderPath",
+							"type": "Expression"
+						},
+						"fileSystem": {
+							"value": "@dataset().containerName",
+							"type": "Expression"
+						}
+					},
+					"compressionCodec": "snappy"
+				},
+				"schema": []
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/LS_ADLSGen2_Retail')]"
+			]
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/DS_AzureSQL_Parameterized')]",
+			"type": "Microsoft.DataFactory/factories/datasets",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"linkedServiceName": {
+					"referenceName": "LS_AzureSQL_Retail",
+					"type": "LinkedServiceReference",
+					"parameters": {
+						"serverName": {
+							"value": "@dataset().ds_serverName",
+							"type": "Expression"
+						},
+						"databaseName": {
+							"value": "@dataset().ds_databaseName",
+							"type": "Expression"
+						},
+						"userName": {
+							"value": "@dataset().ds_userName",
+							"type": "Expression"
+						},
+						"passwordSecretName": "sql-password"
+					}
+				},
+				"parameters": {
+					"schemaName": {
+						"type": "string"
+					},
+					"tableName": {
+						"type": "string"
+					},
+					"ds_serverName": {
+						"type": "string"
+					},
+					"ds_databaseName": {
+						"type": "string"
+					},
+					"ds_userName": {
+						"type": "string"
+					}
+				},
+				"annotations": [],
+				"type": "AzureSqlTable",
+				"schema": [],
+				"typeProperties": {
+					"schema": {
+						"value": "@dataset().schemaName",
+						"type": "Expression"
+					},
+					"table": {
+						"value": "@dataset().tableName",
+						"type": "Expression"
+					}
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/LS_AzureSQL_Retail')]"
+			]
+		},
 		{
 			"name": "[concat(parameters('factoryName'), '/LS_ADLSGen2_Retail')]",
 			"type": "Microsoft.DataFactory/factories/linkedServices",
@@ -55,6 +562,52 @@
 				}
 			},
 			"dependsOn": []
+		},
+		{
+			"name": "[concat(parameters('factoryName'), '/LS_AzureSQL_Retail')]",
+			"type": "Microsoft.DataFactory/factories/linkedServices",
+			"apiVersion": "2018-06-01",
+			"properties": {
+				"parameters": {
+					"serverName": {
+						"type": "string"
+					},
+					"databaseName": {
+						"type": "string"
+					},
+					"userName": {
+						"type": "string"
+					},
+					"passwordSecretName": {
+						"type": "string",
+						"defaultValue": "sql-password"
+					}
+				},
+				"annotations": [],
+				"type": "AzureSqlDatabase",
+				"typeProperties": {
+					"server": "[parameters('LS_AzureSQL_Retail_properties_typeProperties_server')]",
+					"database": "[parameters('LS_AzureSQL_Retail_properties_typeProperties_database')]",
+					"encrypt": "mandatory",
+					"trustServerCertificate": false,
+					"authenticationType": "SQL",
+					"userName": "[parameters('LS_AzureSQL_Retail_properties_typeProperties_userName')]",
+					"password": {
+						"type": "AzureKeyVaultSecret",
+						"store": {
+							"referenceName": "LS_AzureKeyVault",
+							"type": "LinkedServiceReference"
+						},
+						"secretName": {
+							"value": "@linkedService().passwordSecretName",
+							"type": "Expression"
+						}
+					}
+				}
+			},
+			"dependsOn": [
+				"[concat(variables('factoryId'), '/linkedServices/LS_AzureKeyVault')]"
+			]
 		}
 	]
 }
