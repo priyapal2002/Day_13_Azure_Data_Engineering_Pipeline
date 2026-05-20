@@ -1,0 +1,375 @@
+{
+	"name": "PL_SQL_Incremental_Load_To_ADLS",
+	"properties": {
+		"activities": [
+			{
+				"name": "WEB_GetServerName",
+				"type": "WebActivity",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "GET",
+					"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-  server-name?api-version=7.4",
+					"authentication": {
+						"type": "MSI",
+						"resource": "https://vault.azure.net"
+					}
+				}
+			},
+			{
+				"name": "WEB_GetDatabaseName",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "SET_v_serverName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "GET",
+					"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-database-name?api- version=7.4",
+					"authentication": {
+						"type": "MSI",
+						"resource": "https://vault.azure.net"
+					}
+				}
+			},
+			{
+				"name": "WEB_GetUserName",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "SET_v_databaseName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "GET",
+					"url": "https://kv-retailkart-&lt;initials&gt;.vault.azure.net/secrets/sql-username?api-version=7.4",
+					"authentication": {
+						"type": "MSI",
+						"resource": "https://vault.azure.net"
+					}
+				}
+			},
+			{
+				"name": "SET_v_serverName",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "WEB_GetServerName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "v_serverName",
+					"value": {
+						"value": "@activity('WEB_GetServerName').output.value\n",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "SET_v_databaseName",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "WEB_GetDatabaseName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "v_databaseName",
+					"value": {
+						"value": "@activity('WEB_GetDatabaseName').output.value",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "SET_v_userName",
+				"type": "SetVariable",
+				"dependsOn": [
+					{
+						"activity": "WEB_GetUserName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"variableName": "v_userName",
+					"value": {
+						"value": "@activity('WEB_GetUserName').output.value",
+						"type": "Expression"
+					}
+				}
+			},
+			{
+				"name": "LK_OldWatermark",
+				"type": "Lookup",
+				"dependsOn": [
+					{
+						"activity": "SET_v_userName",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderQuery": {
+							"value": "SELECT last_watermark_value\nFROM dbo.pipeline_watermark\nWHERE source_table_name = '@{pipeline().parameters.sourceTableName}';",
+							"type": "Expression"
+						},
+						"queryTimeout": "02:00:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "DS_AzureSQL_Parameterized",
+						"type": "DatasetReference",
+						"parameters": {
+							"schemaName": "dbo",
+							"tableName": "pipeline_watermark",
+							"ds_serverName": {
+								"value": "@variables('v_serverName')",
+								"type": "Expression"
+							},
+							"ds_databaseName": {
+								"value": "@variables('v_databaseName')",
+								"type": "Expression"
+							},
+							"ds_userName": {
+								"value": "@variables('v_userName')",
+								"type": "Expression"
+							}
+						}
+					}
+				}
+			},
+			{
+				"name": "LK_NewWatermark",
+				"type": "Lookup",
+				"dependsOn": [
+					{
+						"activity": "LK_OldWatermark",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderQuery": "SELECT MAX(@{pipeline().parameters.watermarkColumn}) AS new_watermark_value\n\nFROM\n@{pipeline().parameters.sourceSchemaName}.@{pipeline().parameters.sourceTableName};",
+						"queryTimeout": "02:00:00",
+						"partitionOption": "None"
+					},
+					"dataset": {
+						"referenceName": "DS_AzureSQL_Parameterized",
+						"type": "DatasetReference",
+						"parameters": {
+							"schemaName": "@pipeline().parameters.sourceSchemaName",
+							"tableName": "@pipeline().parameters.sourceTableName",
+							"ds_serverName": {
+								"value": "@variables('v_serverName')",
+								"type": "Expression"
+							},
+							"ds_databaseName": {
+								"value": "@variables('v_databaseName')",
+								"type": "Expression"
+							},
+							"ds_userName": {
+								"value": "@variables('v_userName')",
+								"type": "Expression"
+							}
+						}
+					}
+				}
+			},
+			{
+				"name": "CP_Incremental_SQL_to_ADLS",
+				"type": "Copy",
+				"dependsOn": [
+					{
+						"activity": "LK_NewWatermark",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "AzureSqlSource",
+						"sqlReaderQuery": {
+							"value": "SELECT *\nFROM @{pipeline().parameters.sourceSchemaName}.@{pipeline().parameters.sourceTableName}\nWHERE @{pipeline().parameters.watermarkColumn} >\n      '@{activity('LK_OldWatermark').output.firstRow.last_watermark_value}'\n  AND @{pipeline().parameters.watermarkColumn} <=\n      '@{activity('LK_NewWatermark').output.firstRow.new_watermark_value}';\n",
+							"type": "Expression"
+						},
+						"queryTimeout": "02:00:00",
+						"partitionOption": "None"
+					},
+					"sink": {
+						"type": "ParquetSink",
+						"storeSettings": {
+							"type": "AzureBlobFSWriteSettings"
+						},
+						"formatSettings": {
+							"type": "ParquetWriteSettings"
+						}
+					},
+					"enableStaging": false,
+					"translator": {
+						"type": "TabularTranslator",
+						"typeConversion": true,
+						"typeConversionSettings": {
+							"allowDataTruncation": true,
+							"treatBooleanAsNumber": false
+						}
+					}
+				},
+				"inputs": [
+					{
+						"referenceName": "DS_AzureSQL_Parameterized",
+						"type": "DatasetReference",
+						"parameters": {
+							"schemaName": "@pipeline().parameters.sourceSchemaName",
+							"tableName": "@pipeline().parameters.sourceTableName",
+							"ds_serverName": {
+								"value": "@variables('v_serverName')",
+								"type": "Expression"
+							},
+							"ds_databaseName": {
+								"value": "@variables('v_databaseName')",
+								"type": "Expression"
+							},
+							"ds_userName": {
+								"value": "@variables('v_userName')",
+								"type": "Expression"
+							}
+						}
+					}
+				],
+				"outputs": [
+					{
+						"referenceName": "DS_ADLS_Parquet_Parameterized",
+						"type": "DatasetReference",
+						"parameters": {
+							"containerName": "@pipeline().parameters.targetContainer",
+							"folderPath": "@pipeline().parameters.targetFolderPath",
+							"fileName": "@pipeline().parameters.targetFileName"
+						}
+					}
+				]
+			}
+		],
+		"parameters": {
+			"sourceSchemaName": {
+				"type": "string",
+				"defaultValue": "dbo"
+			},
+			"sourceTableName": {
+				"type": "string",
+				"defaultValue": "retail_customers_source"
+			},
+			"watermarkColumn": {
+				"type": "string",
+				"defaultValue": "updated_at"
+			},
+			"targetContainer": {
+				"type": "string",
+				"defaultValue": "raw"
+			},
+			"targetFolderPath": {
+				"type": "string",
+				"defaultValue": "retail/customers/incremental/"
+			},
+			"targetFileName": {
+				"type": "string",
+				"defaultValue": "customers_incremental.parquet"
+			}
+		},
+		"variables": {
+			"v_serverName": {
+				"type": "String"
+			},
+			"v_databaseName": {
+				"type": "String"
+			},
+			"v_userName": {
+				"type": "String"
+			}
+		},
+		"annotations": []
+	}
+}

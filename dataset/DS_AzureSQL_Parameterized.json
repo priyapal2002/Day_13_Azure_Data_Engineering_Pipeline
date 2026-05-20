@@ -1,0 +1,54 @@
+{
+	"name": "DS_AzureSQL_Parameterized",
+	"properties": {
+		"linkedServiceName": {
+			"referenceName": "LS_AzureSQL_Retail",
+			"type": "LinkedServiceReference",
+			"parameters": {
+				"serverName": {
+					"value": "@dataset().ds_serverName",
+					"type": "Expression"
+				},
+				"databaseName": {
+					"value": "@dataset().ds_databaseName",
+					"type": "Expression"
+				},
+				"userName": {
+					"value": "@dataset().ds_userName",
+					"type": "Expression"
+				},
+				"passwordSecretName": "sql-password"
+			}
+		},
+		"parameters": {
+			"schemaName": {
+				"type": "string"
+			},
+			"tableName": {
+				"type": "string"
+			},
+			"ds_serverName": {
+				"type": "string"
+			},
+			"ds_databaseName": {
+				"type": "string"
+			},
+			"ds_userName": {
+				"type": "string"
+			}
+		},
+		"annotations": [],
+		"type": "AzureSqlTable",
+		"schema": [],
+		"typeProperties": {
+			"schema": {
+				"value": "@dataset().schemaName",
+				"type": "Expression"
+			},
+			"table": {
+				"value": "@dataset().tableName",
+				"type": "Expression"
+			}
+		}
+	}
+}
